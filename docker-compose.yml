@@ -1,0 +1,20 @@
+name: agentpermissions
+
+services:
+  backend:
+    build: ./backend
+    container_name: agentpermissions-backend
+    ports: ["3079:3079"]
+    volumes:
+      - ./data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3079
+      - TZ=America/New_York
+    restart: unless-stopped
+  frontend:
+    build: ./frontend
+    container_name: agentpermissions-frontend
+    ports: ["8264:80"]
+    depends_on: [backend]
+    restart: unless-stopped

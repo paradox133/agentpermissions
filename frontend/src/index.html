@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentPermissions</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'gray-950': '#0a0a0f',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #0a0a0f; }
+    .layer-L0 { border-color: #f59e0b; color: #f59e0b; }
+    .layer-L1 { border-color: #6366f1; color: #6366f1; }
+    .layer-L2 { border-color: #06b6d4; color: #06b6d4; }
+    .layer-L3 { border-color: #10b981; color: #10b981; }
+    .bg-layer-L0 { background-color: rgba(245,158,11,0.15); border: 1px solid #f59e0b; }
+    .bg-layer-L1 { background-color: rgba(99,102,241,0.15); border: 1px solid #6366f1; }
+    .bg-layer-L2 { background-color: rgba(6,182,212,0.15); border: 1px solid #06b6d4; }
+    .bg-layer-L3 { background-color: rgba(16,185,129,0.15); border: 1px solid #10b981; }
+    .cap-read { background: rgba(59,130,246,0.2); color: #93c5fd; border: 1px solid #3b82f6; }
+    .cap-write { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid #f59e0b; }
+    .cap-change { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid #ef4444; }
+    .cap-search { background: rgba(168,85,247,0.2); color: #d8b4fe; border: 1px solid #a855f7; }
+    .cap-observe { background: rgba(156,163,175,0.2); color: #d1d5db; border: 1px solid #6b7280; }
+    .cap-approve { background: rgba(16,185,129,0.2); color: #6ee7b7; border: 1px solid #10b981; }
+    .cap-rollback { background: rgba(249,115,22,0.2); color: #fdba74; border: 1px solid #f97316; }
+    .cap-spawn { background: rgba(236,72,153,0.2); color: #f9a8d4; border: 1px solid #ec4899; }
+    .nav-link { transition: all 0.2s; }
+    .nav-link:hover { color: #e2e8f0; }
+    .nav-link.active { color: #f8fafc; border-bottom: 2px solid #6366f1; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 0.75rem; }
+    .agent-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 10px; border-radius: 9999px; font-size: 0.8rem;
+      font-weight: 600; cursor: pointer; transition: all 0.15s;
+    }
+    .agent-chip:hover { opacity: 0.8; transform: scale(1.03); }
+    .matrix-cell { width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 1rem; cursor: pointer; border-radius: 6px; transition: all 0.15s; }
+    .matrix-cell:hover { transform: scale(1.2); }
+    .toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 20px; border-radius: 8px; font-size: 0.875rem; z-index: 9999; animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #111827; }
+    ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+    select, input { background: #1f2937 !important; color: #e5e7eb; border: 1px solid #374151 !important; }
+  </style>
+</head>
+<body class="text-gray-300 min-h-screen">
+
+<!-- NAV -->
+<nav class="border-b border-gray-800 px-6 py-3 flex items-center gap-8 sticky top-0 z-50" style="background:#0d1117">
+  <div class="flex items-center gap-2">
+    <span class="text-xl">🔐</span>
+    <span class="font-bold text-white text-lg">AgentPermissions</span>
+  </div>
+  <div class="flex gap-6 ml-8">
+    <a href="#" class="nav-link text-gray-400 pb-1" onclick="showPage('dashboard')" id="nav-dashboard">Dashboard</a>
+    <a href="#" class="nav-link text-gray-400 pb-1" onclick="showPage('matrix')" id="nav-matrix">Matrix</a>
+    <a href="#" class="nav-link text-gray-400 pb-1" onclick="showPage('agents')" id="nav-agents">Agents</a>
+    <a href="#" class="nav-link text-gray-400 pb-1" onclick="showPage('log')" id="nav-log">Policy Log</a>
+  </div>
+  <div class="ml-auto flex items-center gap-3">
+    <span class="text-xs text-gray-500" id="lastRefresh"></span>
+    <button onclick="refreshAll()" class="text-xs px-3 py-1 rounded border border-gray-700 hover:border-gray-500 text-gray-400 hover:text-white">↻ Refresh</button>
+    <button onclick="runSeed()" class="text-xs px-3 py-1 rounded bg-indigo-900 border border-indigo-700 hover:bg-indigo-800 text-indigo-300">⚡ Seed</button>
+  </div>
+</nav>
+
+<!-- PAGES -->
+<div id="page-dashboard" class="p-6 max-w-7xl mx-auto"></div>
+<div id="page-matrix" class="p-6 max-w-7xl mx-auto hidden"></div>
+<div id="page-agents" class="p-6 max-w-7xl mx-auto hidden"></div>
+<div id="page-log" class="p-6 max-w-7xl mx-auto hidden"></div>
+<div id="page-agent-detail" class="p-6 max-w-7xl mx-auto hidden"></div>
+
+<script>
+const API = '/api';
+let currentPage = 'dashboard';
+let allAgents = [], allPerms = [], policyLog = [], stats = {};
+
+const CAPABILITIES = ['read', 'write', 'change', 'search', 'observe', 'approve', 'rollback', 'spawn'];
+const LAYER_ORDER = ['L0', 'L1', 'L2', 'L3'];
+const LAYER_LABELS = { L0: '🔴 L0 Router', L1: '🔷 L1 Leads', L2: '🔹 L2 Workers', L3: '🟢 L3 Guardians' };
+const LAYER_NAMES = { L0: 'L0 Router', L1: 'L1 Leads', L2: 'L2 Workers', L3: 'L3 Guardians' };
+
+async function api(path, opts={}) {
+  const r = await fetch(API + path, opts);
+  return r.json();
+}
+
+function toast(msg, type='success') {
+  const el = document.createElement('div');
+  el.className = `toast ${type === 'success' ? 'bg-green-900 border border-green-700 text-green-200' : 'bg-red-900 border border-red-700 text-red-200'}`;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+function showPage(page) {
+  ['dashboard','matrix','agents','log','agent-detail'].forEach(p => {
+    document.getElementById('page-' + p).classList.add('hidden');
+    const nav = document.getElementById('nav-' + p);
+    if (nav) nav.classList.remove('active', 'text-white');
+    if (nav) nav.classList.add('text-gray-400');
+  });
+  document.getElementById('page-' + page).classList.remove('hidden');
+  const navEl = document.getElementById('nav-' + page);
+  if (navEl) { navEl.classList.add('active', 'text-white'); navEl.classList.remove('text-gray-400'); }
+  currentPage = page;
+  renderPage(page);
+}
+
+async function refreshAll() {
+  [allAgents, allPerms, policyLog] = await Promise.all([
+    api('/agents'),
+    api('/permissions'),
+    api('/policy/log?limit=20')
+  ]);
+  document.getElementById('lastRefresh').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  renderPage(currentPage);
+}
+
+async function runSeed() {
+  const r = await api('/seed', { method: 'POST' });
+  if (r.success) {
+    toast('✅ Seed complete — ' + r.agents + ' agents loaded');
+    await refreshAll();
+  } else toast('Seed failed', 'error');
+}
+
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+function renderDashboard() {
+  const granted = allPerms.filter(p => p.granted).length;
+  const today = new Date().toISOString().slice(0, 10);
+  const denials = policyLog.filter(l => l.action === 'denied' && l.timestamp.slice(0,10) === today).length;
+  const totalAgents = allAgents.length;
+
+  const layerGroups = {};
+  LAYER_ORDER.forEach(l => layerGroups[l] = allAgents.filter(a => a.layer === l));
+
+  const el = document.getElementById('page-dashboard');
+  el.innerHTML = `
+    <h1 class="text-2xl font-bold text-white mb-6">🔐 Agent Permissions Dashboard</h1>
+
+    <!-- Stats -->
+    <div class="grid grid-cols-3 gap-4 mb-8">
+      <div class="card p-5 text-center">
+        <div class="text-4xl font-bold text-white">${totalAgents}</div>
+        <div class="text-gray-400 mt-1 text-sm">Total Agents</div>
+      </div>
+      <div class="card p-5 text-center">
+        <div class="text-4xl font-bold text-green-400">${granted}</div>
+        <div class="text-gray-400 mt-1 text-sm">Permissions Granted</div>
+      </div>
+      <div class="card p-5 text-center">
+        <div class="text-4xl font-bold text-red-400">${denials}</div>
+        <div class="text-gray-400 mt-1 text-sm">Denials Today</div>
+      </div>
+    </div>
+
+    <!-- Layer Hierarchy -->
+    <div class="card p-6 mb-8">
+      <h2 class="text-lg font-semibold text-white mb-5">Agent Hierarchy</h2>
+      ${LAYER_ORDER.map(layer => `
+        <div class="mb-5">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="text-xs font-bold px-2 py-0.5 rounded bg-layer-${layer} layer-${layer}">${layer}</span>
+            <span class="text-gray-300 font-medium">${LAYER_NAMES[layer]}</span>
+            <span class="text-gray-500 text-sm">(${layerGroups[layer].length})</span>
+          </div>
+          <div class="flex flex-wrap gap-2 pl-4">
+            ${(layerGroups[layer] || []).map(a => `
+              <span class="agent-chip bg-layer-${a.layer}" onclick="viewAgent('${a.name}')">
+                ${a.displayName}
+                <span class="text-xs opacity-60">${a.domain}</span>
+              </span>
+            `).join('')}
+            ${layerGroups[layer].length === 0 ? '<span class="text-gray-600 text-sm">No agents</span>' : ''}
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <!-- Recent Policy Log -->
+    <div class="card p-6">
+      <h2 class="text-lg font-semibold text-white mb-4">Recent Policy Events</h2>
+      ${policyLog.length === 0 ? '<p class="text-gray-500 text-sm">No events yet</p>' : `
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-gray-500 border-b border-gray-800">
+              <th class="text-left py-2 pr-4">Time</th>
+              <th class="text-left py-2 pr-4">Agent</th>
+              <th class="text-left py-2 pr-4">Capability</th>
+              <th class="text-left py-2 pr-4">Scope</th>
+              <th class="text-left py-2 pr-4">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${policyLog.slice(0,10).map(l => `
+              <tr class="border-b border-gray-800/50 hover:bg-gray-900/50">
+                <td class="py-2 pr-4 text-gray-500">${l.timestamp.slice(5,16)}</td>
+                <td class="py-2 pr-4"><span class="font-medium text-gray-300">${l.agentName}</span></td>
+                <td class="py-2 pr-4"><span class="cap-${l.capability} px-2 py-0.5 rounded text-xs font-medium">${l.capability}</span></td>
+                <td class="py-2 pr-4 text-gray-400">${l.scope || '*'}</td>
+                <td class="py-2 pr-4">
+                  <span class="px-2 py-0.5 rounded text-xs font-medium ${
+                    l.action === 'granted' ? 'bg-green-900 text-green-300' :
+                    l.action === 'revoked' ? 'bg-red-900 text-red-300' :
+                    l.action === 'denied' ? 'bg-red-900/50 text-red-400' :
+                    'bg-gray-800 text-gray-400'
+                  }">${l.action}</span>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+      `}
+    </div>
+  `;
+}
+
+// ─── MATRIX ───────────────────────────────────────────────────────────────────
+let matrixLayerFilter = '', matrixDomainFilter = '';
+
+async function renderMatrix() {
+  const el = document.getElementById('page-matrix');
+  el.innerHTML = `
+    <div class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold text-white">Permissions Matrix</h1>
+      <div class="flex gap-3">
+        <select class="text-sm rounded px-3 py-1.5" onchange="matrixLayerFilter=this.value;renderMatrix()">
+          <option value="">All Layers</option>
+          ${LAYER_ORDER.map(l => `<option value="${l}" ${matrixLayerFilter===l?'selected':''}>${l}</option>`).join('')}
+        </select>
+        <select class="text-sm rounded px-3 py-1.5" onchange="matrixDomainFilter=this.value;renderMatrix()">
+          <option value="">All Domains</option>
+          ${['general','finance','health','home','dev','intel','work'].map(d => `<option value="${d}" ${matrixDomainFilter===d?'selected':''}>${d}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div id="matrix-content">Loading...</div>
+  `;
+
+  let url = '/permissions/matrix';
+  const params = [];
+  if (matrixLayerFilter) params.push('layer=' + matrixLayerFilter);
+  if (matrixDomainFilter) params.push('domain=' + matrixDomainFilter);
+  if (params.length) url += '?' + params.join('&');
+
+  const data = await api(url);
+  const { capabilities, matrix } = data;
+
+  let html = `
+    <div class="card overflow-x-auto">
+      <table class="min-w-full">
+        <thead>
+          <tr class="border-b border-gray-800">
+            <th class="text-left py-3 px-4 text-gray-500 font-medium sticky left-0 bg-gray-900 min-w-40">Agent</th>
+            <th class="text-center py-3 px-2 text-gray-500 font-medium min-w-10">Layer</th>
+            ${capabilities.map(c => `<th class="text-center py-3 px-2"><span class="cap-${c} px-2 py-0.5 rounded text-xs">${c}</span></th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${matrix.map(row => {
+            const agent = row.agent;
+            return `
+              <tr class="border-b border-gray-800/50 hover:bg-gray-900/30 group">
+                <td class="py-2 px-4 sticky left-0 bg-opacity-95" style="background:#111827">
+                  <span class="agent-chip bg-layer-${agent.layer}" onclick="viewAgent('${agent.name}')">${agent.displayName}</span>
+                </td>
+                <td class="py-2 px-2 text-center">
+                  <span class="text-xs font-bold layer-${agent.layer}">${agent.layer}</span>
+                </td>
+                ${capabilities.map(cap => {
+                  const scopes = row.capabilities[cap];
+                  const hasIt = scopes !== null && scopes.length > 0;
+                  const isWild = hasIt && scopes.includes('*');
+                  return `
+                    <td class="py-2 px-2 text-center">
+                      <div class="matrix-cell mx-auto" title="${hasIt ? 'Granted' + (isWild ? ' (all scopes)' : ': ' + scopes.join(', ')) : 'Not granted'} — click to ${hasIt ? 'revoke' : 'grant'}"
+                        onclick="togglePermission('${agent.name}', '${cap}', ${hasIt ? "'" + (allPerms.find(p=>p.agentName===agent.name&&p.capability===cap&&p.granted)?.id || '') + "'" : 'null'})">
+                        ${hasIt ? (isWild ? '✅' : '🔹') : '⚪'}
+                      </div>
+                    </td>
+                  `;
+                }).join('')}
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs text-gray-600 mt-3">✅ = granted (all scopes)  🔹 = granted (specific scopes)  ⚪ = not granted. Click to toggle.</p>
+  `;
+
+  document.getElementById('matrix-content').innerHTML = html;
+}
+
+async function togglePermission(agentName, capability, permId) {
+  if (permId && permId !== 'null') {
+    // Revoke
+    if (!confirm(`Revoke ${capability} from ${agentName}?`)) return;
+    await api('/permissions/' + permId, { method: 'DELETE' });
+    toast(`Revoked ${capability} from ${agentName}`);
+  } else {
+    // Grant
+    await api('/permissions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentName, capability, scope: '*', reason: 'manual grant', grantedBy: 'ui' })
+    });
+    toast(`Granted ${capability} to ${agentName}`);
+  }
+  await refreshAll();
+  renderMatrix();
+}
+
+// ─── AGENTS LIST ──────────────────────────────────────────────────────────────
+function renderAgentsList() {
+  const el = document.getElementById('page-agents');
+  const byLayer = {};
+  LAYER_ORDER.forEach(l => byLayer[l] = allAgents.filter(a => a.layer === l));
+
+  el.innerHTML = `
+    <div class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold text-white">All Agents</h1>
+      <button onclick="showAddAgent()" class="text-sm px-4 py-2 rounded bg-indigo-700 hover:bg-indigo-600 text-white">+ Add Agent</button>
+    </div>
+    <div id="add-agent-form" class="hidden card p-5 mb-6">
+      <h3 class="font-semibold text-white mb-4">Register New Agent</h3>
+      <div class="grid grid-cols-2 gap-4">
+        <div><label class="text-xs text-gray-400 mb-1 block">Name (slug)</label><input id="new-name" class="w-full rounded px-3 py-2 text-sm" placeholder="agent-name" /></div>
+        <div><label class="text-xs text-gray-400 mb-1 block">Display Name</label><input id="new-display" class="w-full rounded px-3 py-2 text-sm" placeholder="Agent Name" /></div>
+        <div><label class="text-xs text-gray-400 mb-1 block">Layer</label>
+          <select id="new-layer" class="w-full rounded px-3 py-2 text-sm">
+            ${LAYER_ORDER.map(l => `<option value="${l}">${l}</option>`).join('')}
+          </select>
+        </div>
+        <div><label class="text-xs text-gray-400 mb-1 block">Domain</label>
+          <select id="new-domain" class="w-full rounded px-3 py-2 text-sm">
+            ${['general','finance','health','home','dev','intel','work'].map(d => `<option value="${d}">${d}</option>`).join('')}
+          </select>
+        </div>
+        <div><label class="text-xs text-gray-400 mb-1 block">Model</label><input id="new-model" class="w-full rounded px-3 py-2 text-sm" placeholder="claude-haiku" /></div>
+      </div>
+      <div class="flex gap-3 mt-4">
+        <button onclick="submitAddAgent()" class="text-sm px-4 py-2 rounded bg-green-700 hover:bg-green-600 text-white">Register</button>
+        <button onclick="document.getElementById('add-agent-form').classList.add('hidden')" class="text-sm px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">Cancel</button>
+      </div>
+    </div>
+    ${LAYER_ORDER.map(layer => `
+      <div class="mb-8">
+        <div class="flex items-center gap-3 mb-4">
+          <span class="px-3 py-1 rounded-full text-sm font-bold bg-layer-${layer} layer-${layer}">${layer}</span>
+          <span class="text-gray-200 font-semibold">${LAYER_NAMES[layer]}</span>
+          <span class="text-gray-500 text-sm">${byLayer[layer].length} agents</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          ${byLayer[layer].map(a => {
+            const perms = allPerms.filter(p => p.agentName === a.name && p.granted);
+            return `
+              <div class="card p-4 hover:border-gray-600 cursor-pointer transition-all" onclick="viewAgent('${a.name}')">
+                <div class="flex items-start justify-between mb-2">
+                  <div>
+                    <span class="font-semibold text-white">${a.displayName}</span>
+                    <span class="text-gray-500 text-xs ml-2">${a.name}</span>
+                  </div>
+                  <span class="text-xs font-bold layer-${a.layer} opacity-70">${a.layer}</span>
+                </div>
+                <div class="text-xs text-gray-400 mb-3">
+                  <span class="mr-3">📁 ${a.domain}</span>
+                  ${a.model ? `<span>🤖 ${a.model}</span>` : ''}
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  ${[...new Set(perms.map(p => p.capability))].slice(0,6).map(cap =>
+                    `<span class="cap-${cap} px-1.5 py-0.5 rounded text-xs">${cap}</span>`
+                  ).join('')}
+                  ${perms.length > 6 ? `<span class="text-gray-500 text-xs">+${perms.length - 6}</span>` : ''}
+                  ${perms.length === 0 ? '<span class="text-gray-600 text-xs">no permissions</span>' : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `).join('')}
+  `;
+}
+
+function showAddAgent() {
+  document.getElementById('add-agent-form').classList.toggle('hidden');
+}
+
+async function submitAddAgent() {
+  const body = {
+    name: document.getElementById('new-name').value.trim(),
+    displayName: document.getElementById('new-display').value.trim(),
+    layer: document.getElementById('new-layer').value,
+    domain: document.getElementById('new-domain').value,
+    model: document.getElementById('new-model').value.trim()
+  };
+  if (!body.name || !body.displayName) return toast('Name and Display Name required', 'error');
+  const r = await api('/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.error) return toast(r.error, 'error');
+  toast('Agent registered: ' + body.displayName);
+  document.getElementById('add-agent-form').classList.add('hidden');
+  await refreshAll();
+  renderAgentsList();
+}
+
+// ─── AGENT DETAIL ─────────────────────────────────────────────────────────────
+async function viewAgent(name) {
+  const data = await api('/agents/' + name);
+  const logs = await api('/policy/log?agent=' + name + '&limit=20');
+  const el = document.getElementById('page-agent-detail');
+
+  ['dashboard','matrix','agents','log'].forEach(p => {
+    document.getElementById('page-' + p).classList.add('hidden');
+    const nav = document.getElementById('nav-' + p);
+    if (nav) { nav.classList.remove('active','text-white'); nav.classList.add('text-gray-400'); }
+  });
+  el.classList.remove('hidden');
+  currentPage = 'agent-detail';
+
+  const capGroups = {};
+  CAPABILITIES.forEach(cap => {
+    capGroups[cap] = data.permissions.filter(p => p.capability === cap && p.granted);
+  });
+
+  el.innerHTML = `
+    <div class="mb-4">
+      <button onclick="showPage('agents')" class="text-sm text-indigo-400 hover:text-indigo-300">← Back to Agents</button>
+    </div>
+
+    <!-- Agent Card -->
+    <div class="card p-6 mb-6">
+      <div class="flex items-start justify-between">
+        <div>
+          <h1 class="text-3xl font-bold text-white mb-1">${data.displayName}</h1>
+          <p class="text-gray-400 text-sm mb-4">@${data.name}</p>
+          <div class="flex gap-4 text-sm">
+            <span class="bg-layer-${data.layer} layer-${data.layer} px-3 py-1 rounded-full font-bold">${data.layer}</span>
+            <span class="text-gray-300">📁 ${data.domain}</span>
+            ${data.model ? `<span class="text-gray-300">🤖 ${data.model}</span>` : ''}
+            <span class="${data.active ? 'text-green-400' : 'text-red-400'}">${data.active ? '● Active' : '○ Inactive'}</span>
+          </div>
+        </div>
+        <div class="text-right text-xs text-gray-500">
+          <div>Registered</div>
+          <div>${data.createdAt?.slice(0,10)}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grant Permission Form -->
+    <div class="card p-5 mb-6">
+      <h3 class="font-semibold text-white mb-3">Grant Permission</h3>
+      <div class="flex gap-3 flex-wrap">
+        <select id="grant-cap" class="rounded px-3 py-2 text-sm">
+          ${CAPABILITIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+        </select>
+        <input id="grant-scope" class="rounded px-3 py-2 text-sm w-40" placeholder="scope (or * for all)" value="*" />
+        <input id="grant-reason" class="rounded px-3 py-2 text-sm flex-1" placeholder="reason (optional)" />
+        <button onclick="grantPermission('${data.name}')" class="px-4 py-2 rounded bg-green-700 hover:bg-green-600 text-white text-sm">Grant</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Permissions -->
+      <div class="card p-5">
+        <h3 class="font-semibold text-white mb-4">Permissions (${data.permissions.filter(p=>p.granted).length})</h3>
+        ${CAPABILITIES.filter(cap => capGroups[cap].length > 0).map(cap => `
+          <div class="mb-4">
+            <span class="cap-${cap} px-2 py-0.5 rounded text-xs font-medium mb-2 inline-block">${cap}</span>
+            <div class="space-y-1 mt-1">
+              ${capGroups[cap].map(p => `
+                <div class="flex items-center justify-between bg-gray-900 rounded px-3 py-2 text-sm">
+                  <span class="text-gray-300">${p.scope === '*' ? '<span class="text-yellow-400">* all scopes</span>' : p.scope}</span>
+                  <div class="flex items-center gap-2">
+                    ${p.reason ? `<span class="text-gray-500 text-xs">${p.reason}</span>` : ''}
+                    <button onclick="revokePermission(${p.id}, '${data.name}')" class="text-red-400 hover:text-red-300 text-xs px-2 py-0.5 rounded hover:bg-red-900/30">revoke</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
+        ${data.permissions.filter(p=>p.granted).length === 0 ? '<p class="text-gray-500 text-sm">No permissions granted</p>' : ''}
+      </div>
+
+      <!-- Policy Log -->
+      <div class="card p-5">
+        <h3 class="font-semibold text-white mb-4">Policy Log</h3>
+        <div class="space-y-2 max-h-80 overflow-y-auto">
+          ${logs.map(l => `
+            <div class="bg-gray-900 rounded px-3 py-2 text-sm flex items-center justify-between">
+              <div>
+                <span class="cap-${l.capability} px-1.5 py-0.5 rounded text-xs mr-2">${l.capability}</span>
+                <span class="text-gray-400">${l.scope || '*'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-xs ${l.action==='granted'?'bg-green-900 text-green-300':l.action==='revoked'?'bg-red-900 text-red-300':l.action==='denied'?'bg-red-900/50 text-red-400':'bg-gray-700 text-gray-400'}">${l.action}</span>
+                <span class="text-gray-600 text-xs">${l.timestamp?.slice(5,16)}</span>
+              </div>
+            </div>
+          `).join('')}
+          ${logs.length === 0 ? '<p class="text-gray-500 text-sm">No log events</p>' : ''}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function grantPermission(agentName) {
+  const capability = document.getElementById('grant-cap').value;
+  const scope = document.getElementById('grant-scope').value.trim() || '*';
+  const reason = document.getElementById('grant-reason').value.trim();
+  await api('/permissions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentName, capability, scope, reason, grantedBy: 'ui' })
+  });
+  toast(`Granted ${capability} to ${agentName}`);
+  await refreshAll();
+  viewAgent(agentName);
+}
+
+async function revokePermission(id, agentName) {
+  if (!confirm('Revoke this permission?')) return;
+  await api('/permissions/' + id, { method: 'DELETE' });
+  toast('Permission revoked');
+  await refreshAll();
+  viewAgent(agentName);
+}
+
+// ─── POLICY LOG ───────────────────────────────────────────────────────────────
+let logFilter = '';
+async function renderLogPage() {
+  const el = document.getElementById('page-log');
+  const logs = await api('/policy/log?limit=100' + (logFilter ? '&action=' + logFilter : ''));
+  const statsData = await api('/policy/stats');
+
+  el.innerHTML = `
+    <div class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold text-white">Policy Audit Log</h1>
+      <div class="flex gap-3">
+        <select class="text-sm rounded px-3 py-1.5" onchange="logFilter=this.value;renderLogPage()">
+          <option value="">All Actions</option>
+          <option value="granted" ${logFilter==='granted'?'selected':''}>Granted</option>
+          <option value="revoked" ${logFilter==='revoked'?'selected':''}>Revoked</option>
+          <option value="denied" ${logFilter==='denied'?'selected':''}>Denied</option>
+          <option value="checked" ${logFilter==='checked'?'selected':''}>Checked</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="grid grid-cols-4 gap-4 mb-6">
+      ${[{a:'granted',c:'green'},{a:'revoked',c:'red'},{a:'denied',c:'orange'},{a:'checked',c:'blue'}].map(({a,c}) => {
+        const t = statsData.totals?.find(s => s.action === a);
+        return `<div class="card p-4 text-center">
+          <div class="text-2xl font-bold text-${c}-400">${t?.count || 0}</div>
+          <div class="text-gray-500 text-sm mt-1 capitalize">${a}</div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <div class="card overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-gray-500 border-b border-gray-800">
+            <th class="text-left py-3 px-4">Time</th>
+            <th class="text-left py-3 px-4">Agent</th>
+            <th class="text-left py-3 px-4">Capability</th>
+            <th class="text-left py-3 px-4">Scope</th>
+            <th class="text-left py-3 px-4">Action</th>
+            <th class="text-left py-3 px-4">Reason</th>
+            <th class="text-left py-3 px-4">By</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${logs.map(l => `
+            <tr class="border-b border-gray-800/50 hover:bg-gray-900/30">
+              <td class="py-2 px-4 text-gray-500 whitespace-nowrap">${l.timestamp?.slice(0,16)}</td>
+              <td class="py-2 px-4"><span class="font-medium text-gray-200 cursor-pointer hover:text-indigo-400" onclick="viewAgent('${l.agentName}')">${l.agentName}</span></td>
+              <td class="py-2 px-4"><span class="cap-${l.capability} px-2 py-0.5 rounded text-xs">${l.capability}</span></td>
+              <td class="py-2 px-4 text-gray-400">${l.scope || '*'}</td>
+              <td class="py-2 px-4">
+                <span class="px-2 py-0.5 rounded text-xs font-medium ${
+                  l.action==='granted'?'bg-green-900 text-green-300':
+                  l.action==='revoked'?'bg-red-900 text-red-300':
+                  l.action==='denied'?'bg-orange-900 text-orange-300':
+                  'bg-gray-800 text-gray-400'
+                }">${l.action}</span>
+              </td>
+              <td class="py-2 px-4 text-gray-500 text-xs">${l.reason || ''}</td>
+              <td class="py-2 px-4 text-gray-500 text-xs">${l.checkedBy || ''}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderPage(page) {
+  if (page === 'dashboard') renderDashboard();
+  else if (page === 'matrix') renderMatrix();
+  else if (page === 'agents') renderAgentsList();
+  else if (page === 'log') renderLogPage();
+}
+
+// Init
+refreshAll().then(() => showPage('dashboard'));
+</script>
+</body>
+</html>
